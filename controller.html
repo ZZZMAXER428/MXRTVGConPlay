@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080812">
+<title>GAMEVERSE Controller</title>
+<style>
+*{box-sizing:border-box;touch-action:none}body{margin:0;background:#080812;color:white;font-family:Arial,sans-serif}
+header{padding:13px 16px;background:#111126;border-bottom:2px solid #00eaff;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;letter-spacing:2px;color:#00eaff;margin:0}#status{font-size:12px;color:#aaa}
+.setup{display:flex;gap:8px;padding:12px;flex-wrap:wrap}.setup input,.setup button{padding:10px;border-radius:8px;font-size:14px}
+input{background:#17172b;color:white;border:1px solid #444;min-width:0;flex:1}button{border:1px solid #555;background:#24243d;color:white;font-weight:bold}
+button:active,.pressed{background:#00eaff!important;color:#050510!important}
+.pad{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;min-height:65vh;align-items:center}
+.left,.right{display:flex;align-items:center;justify-content:center;min-width:0}
+.stick{width:min(38vw,190px);height:min(38vw,190px);border-radius:50%;background:#19192e;border:2px solid #555;position:relative;display:grid;place-items:center}
+.knob{width:42%;height:42%;border-radius:50%;background:#00eaff;box-shadow:0 0 15px #00eaff66;position:absolute;left:29%;top:29%;pointer-events:none}
+.actions{display:grid;grid-template-columns:repeat(2,min(18vw,78px));grid-template-rows:repeat(2,min(18vw,78px));gap:10px}
+.actions button{border-radius:50%;font-size:19px}
+.shoulders{display:flex;justify-content:space-around;gap:8px;padding:0 12px 12px}
+.shoulders button{flex:1;padding:14px 4px;border-radius:10px}
+.meta{display:flex;justify-content:center;gap:12px;padding:0 12px 16px}
+.meta button{padding:12px 22px;border-radius:9px}
+@media(min-width:700px){.pad{max-width:850px;margin:auto}.stick{width:190px;height:190px}}
+</style>
+</head>
+<body>
+<header><h1>GAMEVERSE</h1><div id="status">Not connected</div></header>
+<div class="setup">
+  <input id="server" placeholder="ws://PHONE-IP:8080">
+  <input id="room" value="gameverse" aria-label="Room">
+  <button id="connect">CONNECT</button>
+</div>
+<div class="shoulders">
+  <button data-key="L1">L1</button><button data-key="R1">R1</button>
+</div>
+<main class="pad">
+  <div class="left"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
+  <div class="right">
+    <div class="actions">
+      <button data-key="Y">Y</button><button data-key="X">X</button>
+      <button data-key="B">B</button><button data-key="A">A</button>
+    </div>
+  </div>
+</main>
+<div class="shoulders">
+  <button data-key="L2">L2</button><button data-key="R2">R2</button>
+</div>
+<div class="meta"><button data-key="SELECT">SELECT</button><button data-key="START">START</button></div>
+<script>
+(() => {
+  const $=id=>document.getElementById(id); let ws=null, active=new Set();
+  function send(type,key,value){
+    if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({
+      type:"controller",room:$("room").value.trim()||"gameverse",
+      input:{key, value, pressed:type==="down", time:Date.now()}
+    }));
+  }
+  function connect(){
+    if(ws)ws.close();
+    const url=$("server").value.trim();
+    if(!url){$("status").textContent="Enter server address";return;}
+    ws=new WebSocket(url);
+    ws.onopen=()=>{ws.send(JSON.stringify({type:"join",role:"controller",room:$("room").value.trim()||"gameverse"}));$("status").textContent="Connected";};
+    ws.onclose=()=>$("status").textContent="Disconnected";
+    ws.onerror=()=>$("status").textContent="Connection error";
+  }
+  $("connect").addEventListener("click",connect);
+  document.querySelectorAll("[data-key]").forEach(btn=>{
+    const key=btn.dataset.key;
+    const down=e=>{e.preventDefault();if(active.has(key))return;active.add(key);btn.classList.add("pressed");send("down",key,1);};
+    const up=e=>{e.preventDefault();if(!active.has(key))return;active.delete(key);btn.classList.remove("pressed");send("up",key,0);};
+    btn.addEventListener("pointerdown",down);
+    ["pointerup","pointercancel","pointerleave"].forEach(t=>btn.addEventListener(t,up));
+  });
+  const stick=$("stick"),knob=$("knob");let pointer=null;
+  function move(e){
+    const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+    let dx=e.clientX-cx,dy=e.clientY-cy,max=r.width*.29;
+    const len=Math.hypot(dx,dy);if(len>max){dx=dx/len*max;dy=dy/len*max;}
+    knob.style.left=`calc(50% + ${dx}px - 21%)`;knob.style.top=`calc(50% + ${dy}px - 21%)`;
+    send("move","STICK",{x:Math.round(dx/max*100)/100,y:Math.round(-dy/max*100)/100});
+  }
+  function reset(){pointer=null;knob.style.left="29%";knob.style.top="29%";send("up","STICK",{x:0,y:0});}
+  stick.addEventListener("pointerdown",e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);move(e);});
+  stick.addEventListener("pointermove",e=>{if(pointer===e.pointerId)move(e);});
+  ["pointerup","pointercancel","lostpointercapture"].forEach(t=>stick.addEventListener(t,reset));
+  window.addEventListener("blur",()=>{for(const k of [...active]){active.delete(k);send("up",k,0);}reset();});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080812">
+<title>GAMEVERSE TV</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080812;color:#fff;font-family:Arial,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 24px;background:#111126;border-bottom:2px solid #00eaff}
+h1{margin:0;color:#00eaff;letter-spacing:3px;font-size:clamp(22px,4vw,34px)}
+#status{color:#9ca3af;font-size:14px}.wrap{padding:18px;max-width:1200px;margin:auto}
+video{width:100%;aspect-ratio:16/9;background:#000;border:1px solid #30304a;border-radius:14px;object-fit:contain}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+input,button{font-size:16px;padding:12px;border-radius:9px;border:1px solid #42425c}
+input{background:#17172b;color:white;min-width:160px}button{background:#00eaff;color:#050510;font-weight:bold;cursor:pointer}
+button:focus,input:focus{outline:3px solid white;outline-offset:2px}
+.small{color:#9ca3af;line-height:1.5;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>GAMEVERSE TV</h1><div id="status">Not connected</div></header>
+<main class="wrap">
+  <div class="row">
+    <label>Room <input id="room" value="gameverse" maxlength="40"></label>
+    <label>Server WebSocket <input id="server" placeholder="ws://PHONE-IP:8080"></label>
+    <button id="connect">CONNECT</button>
+  </div>
+  <video id="screen" autoplay playsinline controls></video>
+  <p class="small">Keep this page open on your TV. The Android sender must join the same room and send a WebRTC video offer. The TV will display the incoming stream.</p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let ws = null, pc = null;
+  const setStatus = s => $("status").textContent = s;
+  function send(obj){ if(ws && ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify({...obj,room:$("room").value.trim()||"gameverse"})); }
+  function cleanup(){ if(pc){pc.close();pc=null;} $("screen").srcObject=null; }
+  async function connect(){
+    cleanup();
+    const url=$("server").value.trim();
+    if(!url){setStatus("Enter server address");return;}
+    try{
+      ws=new WebSocket(url);
+      ws.onopen=()=>{send({type:"join",role:"tv"});setStatus("Connected • waiting for phone");};
+      ws.onerror=()=>setStatus("Connection error");
+      ws.onclose=()=>{cleanup();setStatus("Disconnected");};
+      ws.onmessage=async ev=>{
+        let m;try{m=JSON.parse(ev.data)}catch{return;}
+        if(m.type==="offer"){
+          cleanup();
+          pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+          pc.ontrack=e=>{$("screen").srcObject=e.streams[0];setStatus("LIVE • streaming");};
+          pc.onicecandidate=e=>{if(e.candidate)send({type:"ice",candidate:e.candidate});};
+          await pc.setRemoteDescription(m.offer);
+          const answer=await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          send({type:"answer",answer});
+          setStatus("Connecting video…");
+        } else if(m.type==="ice" && pc){
+          try{await pc.addIceCandidate(m.candidate)}catch(e){console.log(e)}
+        } else if(m.type==="peer-joined"){
+          setStatus(m.role==="sender"?"Phone sender connected":"Device connected");
+        } else if(m.type==="peer-left"){
+          setStatus(m.role+" disconnected");
+        } else if(m.type==="stream-status"){
+          setStatus(m.message||"Sender status");
+        }
+      };
+    }catch(e){setStatus("Could not connect");}
+  }
+  $("connect").addEventListener("click",connect);
+})();
+</script>
+</body>
+</html>
